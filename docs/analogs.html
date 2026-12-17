@@ -88,11 +88,6 @@
       <div class="kutu"><div class="etiket">Known vs random (V3)</div><div class="sayi mono" style="font-size:22px">AUC ${v3.AUC.toFixed(2)}</div><div class="alt">95% interval ${v3.GA95.map(x => x.toFixed(2)).join('–')}, p = ${v3.p.toFixed(3)}. Only ${v3.nA} known pairs exist, so the interval is wide.</div></div>
       <div class="kutu"><div class="etiket">Settings locked</div><div class="sayi" style="font-size:22px">before results</div><div class="alt">Weights, gates and thresholds were frozen before any validation number was seen.</div></div>`;
 
-    validation();
-    gorevHazirlik();
-    const hash = decodeURIComponent(location.hash.slice(1));
-    if (hash && document.getElementById(hash)) setTimeout(() => document.getElementById(hash).scrollIntoView({ behavior: 'smooth' }), 400);
-
     // NASA fotoğrafı olmayan sahada üstte sabit bir uydu fotoğrafı (Esri World Imagery export; harita değil, resim).
     // Ries için kraterin içindeki Nördlingen kasabası, Sudbury için havza; diğerlerinde sahanın kendi koordinatı.
     const UYDU_FOTO = { 'v-ries': [48.851, 10.490, 'Nördlingen, inside the Ries impact crater'],
@@ -105,6 +100,11 @@
         + '&bboxSR=4326&imageSR=3857&size=1200,800&format=jpg&f=image';
       return { url, ad };
     }
+    validation();
+    gorevHazirlik();
+    const hash = decodeURIComponent(location.hash.slice(1));
+    if (hash && document.getElementById(hash)) setTimeout(() => document.getElementById(hash).scrollIntoView({ behavior: 'smooth' }), 400);
+
     function gorselHtml(x) {
       const f = F[x.id], u = f ? null : uyduFoto(x);
       const ust = f
