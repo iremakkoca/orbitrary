@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Ortak stil: renkler, butonlar, logo, MOON|MARS kapsülü -->
-  <link rel="stylesheet" href="css/style.css?v=11151355">
+  <link rel="stylesheet" href="css/style.css?v=12171900">
 
   <!-- Sadece ana sayfaya özel stiller -->
   <style>
@@ -57,6 +57,7 @@
       transform: translateX(-100%); transition: transform 0.4s cubic-bezier(.65, 0, .35, 1);
     }
     body.menu-acik #perde { opacity: 1; pointer-events: auto; }
+    body.menu-acik { overflow: hidden; }   /* menü açıkken arkadaki sayfa kaymaz */
     body.menu-acik #cekmece { transform: none; }
     .cekmece-ust { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
     #cekmece a.bag {
@@ -179,7 +180,7 @@
     .foto figcaption:empty { display: none; }
     .foto.foto-yok img { display: none; }
     .foto.foto-yok::after {
-      content: "NASA photo — run the photo script (araclar)";
+      content: "Photo unavailable";
       position: absolute; inset: 0; display: grid; place-items: center;
       color: var(--muted); font-size: 13px; text-align: center; padding: 20px;
     }
@@ -447,10 +448,10 @@
       <div class="arama">
         <div class="arama-kutu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-          <input id="arama-girdi" type="text" autocomplete="off" placeholder="Search a landing site or base candidate…" aria-label="Search targets">
+          <input id="arama-girdi" type="text" autocomplete="off" placeholder="Search a landing site or base candidate…" aria-label="Search targets" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="oneriler">
           <a href="explore.html" class="btn-link btn-ana" id="kesif-btn">Explore mode →</a>
         </div>
-        <ul class="oneriler" id="oneriler" hidden></ul>
+        <ul class="oneriler" id="oneriler" role="listbox" aria-label="Matching targets" hidden></ul>
       </div>
       <div class="filtreler" id="filtreler">
         <button class="secili" data-filtre="">All missions</button>
@@ -507,7 +508,7 @@
         <p class="giris soluk reveal">"Which place on Earth looks like this crater?" is usually answered by experience and photographs. Orbitrary turns it into a comparison you can check: the same eight measurements on both worlds, a score for each, and an honest note on what is missing.</p>
       </div>
       <ol class="adim-liste">
-        <li class="reveal"><span class="adim-no">1</span><div><h3>Pick a target</h3><p class="soluk">Choose the Moon or Mars, one of four missions, and a site: a known landing zone or base candidate from our list, or any point you click on the globe in Explore mode.</p></div></li>
+        <li class="reveal"><span class="adim-no">1</span><div><h3>Pick a target</h3><p class="soluk">Choose the Moon or Mars, one of four missions (or the General comparison, which uses no mission requirement), and a site: a known landing zone or base candidate from our list, or any point you click on the globe in Explore mode.</p></div></li>
         <li class="reveal"><span class="adim-no">2</span><div><h3>Compare in 8 categories</h3><p class="soluk">The target is compared with Earth regions category by category. The mission decides which categories weigh more, and missing data is marked as missing instead of being treated as zero.</p></div></li>
         <li class="reveal"><span class="adim-no">3</span><div><h3>See the top 3 analogs</h3><p class="soluk">Each result comes with a map, an eight-axis profile, a plain-language explanation of what matches and what doesn't, its data coverage, and warnings.</p></div></li>
       </ol>
@@ -548,7 +549,7 @@
           <div class="sonuc-sayilar" id="buyuk-sayilar">
             <div><b id="bs-e">—</b><span>Earth land windows scored (20 × 20 km)</span></div>
             <div><b id="bs-am">—</b><span>Moon and Mars windows you can click</span></div>
-            <div><b id="bs-h">26</b><span>targets analysed in full, 5 missions each</span></div>
+            <div><b id="bs-h">26</b><span>targets analysed in full, for four missions plus General</span></div>
             <div><b id="bs-v">—</b><span>median NASA training site that meets the mission requirement beats this share of Earth</span></div>
           </div>
           <div class="sonuc-iki">
@@ -714,7 +715,7 @@
       <div class="nasil-sectik">
         <div class="kart reveal"><div class="no">FROM THE CHALLENGE</div><p class="soluk">NASA's challenge lists the dimensions an analog can share: geology, terrain, temperature, water and ice, dust, biology, subsurface and conditions for robotic or human operations.</p></div>
         <div class="kart reveal"><div class="no">GROUPED BY PURPOSE</div><p class="soluk">We grouped these dimensions by what a team would actually rehearse on Earth: moving across the surface, reading its rocks, finding resources, and looking for signs of life.</p></div>
-        <div class="kart reveal"><div class="no">DIFFERENT WEIGHTS</div><p class="soluk">All four missions use the same eight categories, but weigh them differently. The exact weights will be published with the method.</p></div>
+        <div class="kart reveal"><div class="no">DIFFERENT WEIGHTS</div><p class="soluk">All four missions use the same eight categories, but weigh them differently; the General comparison weighs all eight equally. Each result's score breakdown shows the weights.</p></div>
       </div>
     </div>
   </section>
@@ -850,11 +851,23 @@
     // ===== ☰ MENÜ ÇEKMECESİ =====
     const menuBtn = document.getElementById('menu-btn');
     const cekmece = document.getElementById('cekmece');
+    // Kapalı menü klavyeyle de erişilemez (inert). Açılınca odak menüye girer, Tab menünün içinde döner; kapanınca ☰'ya döner
     function menu(ac) {
+      const acikti = document.body.classList.contains('menu-acik');
       document.body.classList.toggle('menu-acik', ac);
       menuBtn.setAttribute('aria-expanded', ac);
       cekmece.setAttribute('aria-hidden', !ac);
+      cekmece.inert = !ac;
+      if (ac) document.getElementById('cekmece-kapat').focus({ preventScroll: true });
+      else if (acikti) menuBtn.focus({ preventScroll: true });
     }
+    cekmece.inert = true;
+    cekmece.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const o = [...cekmece.querySelectorAll('a[href], button')];
+      if (e.shiftKey && document.activeElement === o[0]) { e.preventDefault(); o[o.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === o[o.length - 1]) { e.preventDefault(); o[0].focus(); }
+    });
     menuBtn.addEventListener('click', () => menu(!document.body.classList.contains('menu-acik')));
     document.getElementById('cekmece-kapat').addEventListener('click', () => menu(false));
     document.getElementById('perde').addEventListener('click', () => menu(false));
@@ -869,6 +882,7 @@
         e.preventDefault();
         const y = hedef.getBoundingClientRect().top + window.scrollY - (hedef.id === 'hero' ? 0 : ust.offsetHeight);
         window.scrollTo({ top: y, behavior: azHareket ? 'auto' : 'smooth' });
+        history.replaceState(null, '', a.getAttribute('href'));   // adres çubuğu bölümü gösterir (paylaşılabilir)
       });
     });
 
@@ -931,7 +945,8 @@
         yontem: 'Values are first turned into ranks within their own world, then the two distributions are compared with a Wasserstein-1 distance. Each distance is then turned into a similarity: the share of reference Earth windows that are further from the target.' }
     ];
     const pencere = document.getElementById('kat-pencere');
-    let katNo = 0;
+    let katNo = 0, _katFoto = null;
+    const katFotoBilgi = () => _katFoto || (_katFoto = fetch('data/kategori_foto.json').then(r => r.ok ? r.json() : {}).catch(() => { _katFoto = null; return {}; }));
 
     function katGoster(i) {
       katNo = (i + KATEGORILER.length) % KATEGORILER.length;   // 8'den sonra 1'e, 1'den önce 8'e
@@ -945,9 +960,13 @@
       const img = document.getElementById('kp-img');
       img.src = `img/kategori/${KF}.jpg`; img.onerror = () => { img.closest('figure').style.display = 'none'; };
       img.closest('figure').style.display = '';
-      fetch('data/kategori_foto.json').then(r => r.json()).then(F => {
+      // Açıklama dosyası bir kez yüklenir; geç gelen cevap yalnız hâlâ aynı kategori açıksa yazılır
+      const istenen = katNo;
+      document.getElementById('kp-alt').textContent = '';
+      katFotoBilgi().then(F => {
+        if (katNo !== istenen) return;
         document.getElementById('kp-alt').textContent = F[KF] ? `Photo: NASA · ${F[KF].baslik} (${F[KF].nasa_id})` : '';
-      }).catch(() => {});
+      });
       if (!azHareket) gsap.fromTo('#kat-pencere > *', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.35, stagger: 0.03 });
     }
 
@@ -969,11 +988,15 @@
     const GOREV_AD = { genel: 'General', hareket: 'Mobility', jeoloji: 'Geology', buz: 'Ice & resources', astrobiyoloji: 'Astrobiology' };
     const SITE_G = { hareket: 'mobility', jeoloji: 'geology', buz: 'ice', astrobiyoloji: 'astro' };
     const EN_IYI = {};   // hedef kimliği → { görev: en iyi P } (data/liste)
+    // Yükleme durumu: hedefler ve görev puanları gelmeden "sonuç yok" denmez, "yükleniyor" denir; gelince açık liste yenilenir
+    let hedefHazir = false, puanHazir = false, hedefHata = false;
     async function enIyiYukle() {
       await Promise.all(hedefler.map(h => fetch(`data/liste/liste_${encodeURIComponent(h.id)}.json`).then(r => r.json()).then(L => {
         EN_IYI[h.id] = {};
         for (const [g, o] of Object.entries(L.gorevler)) EN_IYI[h.id][g] = o && o.durum === 'computed' && o.ilk10 && o.ilk10.length ? o.ilk10[0].P : null;
       }).catch(() => {})));
+      puanHazir = true;
+      if (!liste.hidden) onerileriGoster();
     }
     let hedefler = [];
     let filtreGorev = '';
@@ -981,8 +1004,9 @@
     const girdi = document.getElementById('arama-girdi');
     const liste = document.getElementById('oneriler');
 
-    fetch('data/targets.json').then(r => r.json()).then(veri => { hedefler = veri; enIyiYukle(); })
-      .catch(() => console.warn('data/targets.json yüklenemedi'));
+    fetch('data/targets.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(veri => { hedefler = veri; hedefHazir = true; if (!liste.hidden) onerileriGoster(); enIyiYukle(); })
+      .catch(() => { hedefHata = true; console.warn('data/targets.json yüklenemedi'); if (!liste.hidden) onerileriGoster(); });
 
     // Türkçe/İngilizce aksanları yok sayarak karşılaştır: "Hadley–Apennine" ~ "hadley apennine"
     const sade = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -993,16 +1017,20 @@
       const govde = secim === 'ay' ? 'moon' : secim === 'mars' ? 'mars' : '';
       const q = sade(girdi.value);
       const fg = SITE_G[filtreGorev];
-      const sonuc = hedefler.filter(h =>
-        (!govde || h.body === govde) &&
-        (!fg || (EN_IYI[h.id] && EN_IYI[h.id][fg] != null)) &&
-        (!q || sade(h.name + ' ' + h.source).includes(q))
-      );
-      if (fg) sonuc.sort((a, b) => EN_IYI[b.id][fg] - EN_IYI[a.id][fg]);
       aktifOneri = -1;
+      girdi.removeAttribute('aria-activedescendant');
+      const bosYaz = m => { liste.innerHTML = `<li class="bos" role="option" aria-disabled="true">${m}</li>`; liste.hidden = false; liste._sonuc = []; girdi.setAttribute('aria-expanded', 'true'); };
+      if (hedefHata) return bosYaz('Targets could not be loaded. Please reload the page.');
+      if (!hedefHazir) return bosYaz('Loading targets…');
+      if (fg && !puanHazir) return bosYaz('Loading mission scores…');
+      // Önce ad ve gök cismiyle süz, sonra görevle: böylece "aranan bulunamadı" ile "bu görevde sonuç yok" ayrı söylenir
+      const adla = hedefler.filter(h => (!govde || h.body === govde) && (!q || sade(h.name + ' ' + h.source).includes(q)));
+      const sonuc = adla.filter(h => !fg || (EN_IYI[h.id] && EN_IYI[h.id][fg] != null));
+      if (fg) sonuc.sort((a, b) => EN_IYI[b.id][fg] - EN_IYI[a.id][fg]);
       liste.innerHTML = sonuc.length
-        ? sonuc.map((h, i) => `<li data-i="${i}" title="${h.source.replace(/"/g, '&quot;')}"><span class="govde-etiket">${h.body === 'moon' ? 'MOON' : 'MARS'}</span><span class="ad">${h.name}</span>${fg ? `<span class="soluk" style="margin-left:auto;font-size:12.5px">best match ${Math.round(100 * EN_IYI[h.id][fg])}%</span>` : ''}</li>`).join('')
-        : `<li class="bos">${fg ? 'No target has results for this mission' : 'No matching targets'}</li>`;
+        ? sonuc.map((h, i) => `<li data-i="${i}" id="oneri-${i}" role="option" aria-selected="false" title="${h.source.replace(/"/g, '&quot;')}"><span class="govde-etiket">${h.body === 'moon' ? 'MOON' : 'MARS'}</span><span class="ad">${h.name}</span>${fg ? `<span class="soluk" style="margin-left:auto;font-size:12.5px">best match ${Math.round(100 * EN_IYI[h.id][fg])}%</span>` : ''}</li>`).join('')
+        : `<li class="bos" role="option" aria-disabled="true">${!adla.length ? 'No matching targets' : 'None of the matching targets has results for this mission'}</li>`;
+      girdi.setAttribute('aria-expanded', 'true');
       liste.querySelectorAll('li[data-i]').forEach(li => li.addEventListener('mousedown', e => {
         e.preventDefault();                       // girdi odağını kaybetmeden önce seçimi yakala
         hedefeGit(sonuc[Number(li.dataset.i)]);
@@ -1019,20 +1047,27 @@
 
     girdi.addEventListener('focus', onerileriGoster);
     girdi.addEventListener('input', onerileriGoster);
-    girdi.addEventListener('blur', () => setTimeout(() => { liste.hidden = true; }, 120));
+    const listeyiKapat = () => { liste.hidden = true; aktifOneri = -1; girdi.setAttribute('aria-expanded', 'false'); girdi.removeAttribute('aria-activedescendant'); };
+    girdi.addEventListener('blur', () => setTimeout(listeyiKapat, 120));
     // Klavye: ↑ ↓ ile gez, Enter ile seç, Esc ile kapat
     girdi.addEventListener('keydown', e => {
       const ogeler = liste.querySelectorAll('li[data-i]');
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
+        if (liste.hidden) { onerileriGoster(); return; }
         if (!ogeler.length) return;
-        aktifOneri = (aktifOneri + (e.key === 'ArrowDown' ? 1 : -1) + ogeler.length) % ogeler.length;
-        ogeler.forEach((li, i) => li.classList.toggle('aktif', i === aktifOneri));
+        // Hiçbiri seçili değilken ↑ son öğeye, ↓ ilk öğeye gider
+        if (aktifOneri < 0) aktifOneri = e.key === 'ArrowDown' ? 0 : ogeler.length - 1;
+        else aktifOneri = (aktifOneri + (e.key === 'ArrowDown' ? 1 : -1) + ogeler.length) % ogeler.length;
+        ogeler.forEach((li, i) => { li.classList.toggle('aktif', i === aktifOneri); li.setAttribute('aria-selected', i === aktifOneri); });
+        girdi.setAttribute('aria-activedescendant', `oneri-${aktifOneri}`);
+        ogeler[aktifOneri].scrollIntoView({ block: 'nearest' });
       } else if (e.key === 'Enter') {
+        if (liste.hidden) return;   // kapalı (görünmeyen) listeden seçim yapılmaz
         const s = liste._sonuc || [];
         if (s.length) hedefeGit(s[Math.max(0, aktifOneri)]);
       } else if (e.key === 'Escape') {
-        liste.hidden = true;
+        listeyiKapat();
       }
     });
     document.querySelectorAll('[data-filtre]').forEach(b => b.addEventListener('click', () => {
@@ -1065,24 +1100,32 @@
   </script>
 
   <!-- 3D sahne: ayrı dosya -->
-  <script type="module" src="js/scene-home.js?v=11151355"></script>
+  <script type="module" src="js/scene-home.js?v=12171900"></script>
   <script type="module">
     // Site v2: doğrulama sayıları ozet.json'dan (elle sayı yok)
-    import * as V from './js/veri.js?v=11151355';
+    import * as V from './js/veri.js?v=12171900';
     try {
-      const [O, A] = await Promise.all([V.ozet(), V.analoglar()]), g = O.V1.gorev, v3 = O.V3;
+      const [O, A, H] = await Promise.all([V.ozet(), V.analoglar(), V.hedefler()]), g = O.V1.gorev, v3 = O.V3;
       const c = A.filter(x => x.tur === 'validation').flatMap(x => x.ciftler.map(k => k.sonuc)).filter(Boolean);
       const gec = c.filter(k => !k.kapidan_kaldi).map(k => k.Pi).sort((a, b) => a - b), n = gec.length;
+      // En iyi durumun saha ve hedef adı da veriden (puanla birlikte değişir; elle yazılmaz)
+      const enIyi = c.filter(k => !k.kapidan_kaldi).sort((a, b) => b.Pi - a.Pi)[0];
+      const hedefAdi = (H.find(h => h.kimlik === enIyi.hedef) || {}).ad || enIyi.hedef;
       const med = n % 2 ? gec[(n - 1) / 2] : (gec[n / 2 - 1] + gec[n / 2]) / 2;
       document.getElementById('bs-e').textContent = O.E_prime.toLocaleString('en');
+      document.getElementById('bs-h').textContent = H.length;   // hedef sayısı da dosyadan
       document.getElementById('bs-am').textContent = (O.izgara.ay + O.izgara.mars).toLocaleString('en');
       document.getElementById('bs-v').textContent = V.yuzde(med);
       document.getElementById('dogrulama-sonuc').innerHTML =
         `<p>We never told the method where NASA trained. It scored all of Earth's land for each Moon or Mars target, and then we looked up where NASA's sites landed.</p>
-         <div class="dg-satir"><b>top ${V.yuzde(1 - gec[n - 1], 1)}</b><span>Rio Grande Gorge for Apollo 15, the best case</span></div>
+         <div class="dg-satir"><b>top ${V.yuzde(1 - enIyi.Pi, 1)}</b><span>${enIyi.saha} for ${hedefAdi}, the best case</span></div>
          <div class="dg-satir"><b>${V.yuzde(med)}</b><span>median of the ${n} of ${c.length} pairs that meet the mission requirement</span></div>
          <div class="dg-satir"><b>p = ${g.p.toFixed(3)}</b><span>all ${g.m} pairs together (Fisher test); random would sit at 50%</span></div>`;
-    } catch (e) { console.warn('ozet.json yüklenemedi', e); }
+    } catch (e) {
+      console.warn('ozet.json yüklenemedi', e);
+      // "Loading results…" sonsuza kadar kalmasın
+      document.getElementById('dogrulama-sonuc').innerHTML = 'The validation results could not be loaded. <a href="analogs.html">See them on the Analog sites page →</a>';
+    }
   </script>
   <script>
     // MOON | MARS kapsülü yalnız giriş ekranındayken görünür (aşağıda bir işe yaramıyor)

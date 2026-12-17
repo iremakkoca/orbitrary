@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Ortak stil: renkler, butonlar, logo, MOON|MARS kapsülü -->
-  <link rel="stylesheet" href="css/style.css?v=11151355">
+  <link rel="stylesheet" href="css/style.css?v=12171900">
 
   <!-- Sadece keşif sayfasına özel stiller -->
   <style>
@@ -208,14 +208,14 @@
   </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <link rel="stylesheet" href="css/analiz.css?v=11151355">
+  <link rel="stylesheet" href="css/analiz.css?v=12171900">
 </head>
 
 <body>
   <!-- ===================== ÜST ŞERİT ===================== -->
   <header>
     <a href="index.html#hero" class="btn-link ev-btn">← Home</a>
-    <button class="geri-btn" onclick="history.length > 1 ? history.back() : (location.href = 'index.html')">← Back</button>
+    <button class="geri-btn" onclick="try { if (document.referrer && new URL(document.referrer).origin === location.origin) { history.back(); return; } } catch (e) {} location.href = 'index.html'">← Back</button>
     <span class="logo" aria-label="Orbitrary">ORBITR<span class="ters">A</span>RY</span>
 
     <!-- MOON | MARS kapsülü. data-secim: hangisi seçili (mavi hap buna göre kayar) -->
@@ -360,8 +360,8 @@
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { gsap } from 'gsap';
     import { ScrollTrigger } from 'gsap/ScrollTrigger.js';
-    import { gokyuzuEkle } from './js/gokyuzu.js?v=11151355';
-    import * as V from './js/veri.js?v=11151355';
+    import { gokyuzuEkle } from './js/gokyuzu.js?v=12171900';
+    import * as V from './js/veri.js?v=12171900';
     gsap.registerPlugin(ScrollTrigger);
 
     // ============================================================
@@ -464,8 +464,8 @@
             <div class="lejant">
               <span><i class="l-sim"></i>Similarity</span><span><i class="l-mis"></i>Mismatch</span><span><i class="l-yok"></i>No data</span>
             </div>
-            <h3>Why it matches</h3><p class="soluk">—</p>
-            <h3>Where the analogy breaks</h3><p class="soluk">—</p>
+            <h3>Highest similarity</h3><p class="soluk">—</p>
+            <h3>Lowest similarity</h3><p class="soluk">—</p>
             <div class="uyari">${UYARI_IKON}<span>Notes for this site appear after you select a point.</span></div>
             <button class="ac-ok" data-ac="${n}" aria-label="Open the full explanation for match #${n}">→</button>
           </div>
@@ -493,8 +493,28 @@
         : 'Select a point on the globe first.';
       document.getElementById('ck-kapi').textContent = KAPI_METNI[gorev];
       cekmece.classList.add('acik'); cekmeceArka.classList.add('acik'); cekmece.setAttribute('aria-hidden', 'false');
+      cekmece.inert = false; cekmeceOnceki = document.activeElement;
+      document.body.style.overflow = 'hidden';   // arkadaki sayfa kaymasın
+      document.getElementById('cekmece-kapat').focus({ preventScroll: true });
     }
-    function cekmeceKapat() { cekmece.classList.remove('acik'); cekmeceArka.classList.remove('acik'); cekmece.setAttribute('aria-hidden', 'true'); }
+    // Kapalı çekmece klavyeyle de erişilemez (inert); kapanınca odak açan düğmeye döner
+    let cekmeceOnceki = null;
+    function cekmeceKapat() {
+      const acikti = cekmece.classList.contains('acik');
+      cekmece.classList.remove('acik'); cekmeceArka.classList.remove('acik'); cekmece.setAttribute('aria-hidden', 'true');
+      cekmece.inert = true; document.body.style.overflow = '';
+      if (acikti && cekmeceOnceki && document.contains(cekmeceOnceki)) cekmeceOnceki.focus({ preventScroll: true });
+      cekmeceOnceki = null;
+    }
+    cekmece.inert = true;
+    // Açık çekmecede Tab odağı çekmecenin içinde döner
+    cekmece.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const o = [...cekmece.querySelectorAll('a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')].filter(x => x.offsetParent !== null);
+      if (!o.length) return;
+      if (e.shiftKey && document.activeElement === o[0]) { e.preventDefault(); o[o.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === o[o.length - 1]) { e.preventDefault(); o[0].focus(); }
+    });
     document.querySelectorAll('[data-ac]').forEach(b => b.addEventListener('click', () => cekmeceAc(Number(b.dataset.ac))));
     document.getElementById('cekmece-kapat').addEventListener('click', cekmeceKapat);
     cekmeceArka.addEventListener('click', cekmeceKapat);
@@ -508,7 +528,17 @@
     // 3) RENDERER, SAHNE, KAMERA, KONTROLLER
     // ============================================================
     const kap = document.getElementById('sahne');
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    // WebGL açılamazsa (donanım hızlandırma kapalı, eski cihaz) boş ekran yerine açıklama ve Targets sayfasına yol
+    let renderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); }
+    catch (e) {
+      kap.innerHTML = `<div style="position:absolute;inset:0;display:grid;place-items:center;padding:30px;text-align:center">
+        <div><h2 style="margin-bottom:10px">The 3D globe could not start</h2>
+        <p class="soluk" style="max-width:460px;margin:0 auto 16px">Your browser has WebGL turned off or does not support it (for example when hardware acceleration is disabled). You can still see every result on the Targets page.</p>
+        <a class="cta-analiz" href="target.html">Open the target list →</a></div></div>`;
+      document.getElementById('durum').textContent = 'The 3D view is not available in this browser.';
+      throw e;
+    }
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -692,6 +722,7 @@
     const raycaster = new THREE.Raycaster();
     const fare = new THREE.Vector2();
     let basX = 0, basY = 0, parmak = 0, cokluDokunma = false;
+    let ipucuHedef = null;   // farenin üstünde durduğu bilinen hedef (adı gösteriliyorsa); tıklama onun koordinatına oturur
 
     renderer.domElement.addEventListener('pointerdown', e => {
       if (typeof donus !== 'undefined' && donus) donus.kill();   // Site v2: sürükleyince dönüş animasyonu durur
@@ -703,7 +734,7 @@
     renderer.domElement.addEventListener('pointercancel', () => { parmak = Math.max(0, parmak - 1); });
     renderer.domElement.addEventListener('pointerup', e => {
       parmak = Math.max(0, parmak - 1);
-      if (cokluDokunma) return;
+      if (cokluDokunma || ucusta) return;   // uçuş sırasında nokta seçilmez
       if (Math.hypot(e.clientX - basX, e.clientY - basY) >= 5) return;   // 5 px'ten fazla: sürükleme
       const r = renderer.domElement.getBoundingClientRect();
       fare.x = ((e.clientX - r.left) / r.width) * 2 - 1;
@@ -712,9 +743,13 @@
       const vurus = raycaster.intersectObject(gezegen, false)[0];
       if (!vurus) return;
       // Birim vektör p'den: enlem = arcsin(y), boylam = atan2(−z, x)
-      const p = gezegen.worldToLocal(vurus.point.clone()).normalize();
-      const lat = THREE.MathUtils.radToDeg(Math.asin(p.y));
-      const lon = THREE.MathUtils.radToDeg(Math.atan2(-p.z, p.x));
+      let p = gezegen.worldToLocal(vurus.point.clone()).normalize();
+      let lat = THREE.MathUtils.radToDeg(Math.asin(p.y));
+      let lon = THREE.MathUtils.radToDeg(Math.atan2(-p.z, p.x));
+      // Adı gösterilen hedefe tıklandıysa: ışının değdiği yakın hücre değil, hedefin kayıtlı koordinatı seçilir
+      if (ipucuHedef && e.pointerType !== 'touch') {
+        lat = ipucuHedef.lat; lon = ipucuHedef.lon; p = hedefVektor(lat, lon);
+      }
       isaretKoy(p);
       noktaSecildi(lat, lon);
       noktayaDon(p);
@@ -744,10 +779,10 @@
     [girisLat, girisLon].forEach(g => g.addEventListener('input', gitGuncelle));
     document.getElementById('koord-form').addEventListener('submit', e => {
       e.preventDefault();
-      const lat = parseFloat(girisLat.value.replace(',', '.')), lon = parseFloat(girisLon.value.replace(',', '.'));
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-        koordHata.textContent = 'Latitude −90…90 and longitude −180…180 (south and west are negative).'; return;
-      }
+      if (ucusta) return;
+      const k = V.koordOku(girisLat.value, girisLon.value);   // metnin tamamı sayı olmalı ("45abc" reddedilir)
+      if (k.hata) { koordHata.textContent = k.hata; return; }
+      const { lat, lon } = k;
       koordHata.textContent = '';
       const r = THREE.MathUtils.degToRad;
       const p = new THREE.Vector3(Math.cos(r(lat)) * Math.cos(r(lon)), Math.sin(r(lat)), -Math.cos(r(lat)) * Math.sin(r(lon)));
@@ -826,7 +861,7 @@
     document.getElementById('sahne').appendChild(noktaIpucu);
     const _hw = new THREE.Vector3(), _hc = new THREE.Vector3();
     renderer.domElement.addEventListener('pointermove', e => {
-      if (ucusta || parmak > 0 || !hedefler.length) { noktaIpucu.style.opacity = 0; return; }
+      if (ucusta || parmak > 0 || !hedefler.length) { noktaIpucu.style.opacity = 0; ipucuHedef = null; return; }
       const r = renderer.domElement.getBoundingClientRect(), sr = document.getElementById('sahne').getBoundingClientRect();
       const mx = e.clientX - r.left, my = e.clientY - r.top, g = govde === 'ay' ? 'moon' : 'mars';
       gezegen.getWorldPosition(_hc);
@@ -839,6 +874,7 @@
         const d = Math.hypot(x - mx, y - my);
         if (d < enD) { enD = d; en = h; }
       }
+      ipucuHedef = en;
       if (en) {
         noktaIpucu.textContent = en.name;
         noktaIpucu.style.left = (e.clientX - sr.left + 14) + 'px';
@@ -847,7 +883,7 @@
         renderer.domElement.style.cursor = 'pointer';
       } else { noktaIpucu.style.opacity = 0; renderer.domElement.style.cursor = ''; }
     });
-    renderer.domElement.addEventListener('pointerleave', () => { noktaIpucu.style.opacity = 0; });
+    renderer.domElement.addEventListener('pointerleave', () => { noktaIpucu.style.opacity = 0; ipucuHedef = null; });
 
     function bolgeListesi() {
       const kok = document.getElementById('bolge-liste'); if (!kok) return;
@@ -879,9 +915,14 @@
       document.getElementById('git-btn').disabled = true;   // SITE_V2_YAMA_3: sayı değişmedikçe Go soluk
       const yakin = enYakinHedef(lat, lon);
       const km = yakin ? Math.round(yakin.derece * Math.PI / 180 * YARICAP_KM[govde]) : null;
+      // 10 km'den yakınsa (20 × 20 km pencerenin yarısı) aynı yer sayılır ve yalnız adı yazılır;
+      // 3°'ye kadar "near <ad>" ve uzaklık; daha uzaksa en yakın listelenen hedef ve uzaklığı
+      const ayniYer = km != null && km < 10;
       document.getElementById('ozet-bolge').innerHTML = !yakin ? '—'
-        : yakin.derece < 3
+        : ayniYer
           ? `${yakin.h.name}<br><a class="cta-analiz" style="margin-top:8px" href="target.html?id=${encodeURIComponent(yakin.h.id)}">Full analysis →</a>`
+        : yakin.derece < 3
+          ? `<span style="font-weight:400;font-size:13px;color:var(--muted)">Near</span><br>${yakin.h.name} · ${km.toLocaleString('en')} km from its centre<br><a class="cta-analiz" style="margin-top:8px" href="target.html?id=${encodeURIComponent(yakin.h.id)}">Its full analysis →</a>`
           : `<span style="font-weight:400;font-size:13px;color:var(--muted)">Nearest listed site</span><br>${yakin.h.name} · ${km.toLocaleString('en')} km<br><a class="cta-analiz" style="margin-top:8px" href="target.html?id=${encodeURIComponent(yakin.h.id)}">Its full analysis →</a>`;
       document.getElementById('giris').hidden = true;
       document.getElementById('secim').hidden = false;
@@ -896,6 +937,10 @@
 
     function paneliSifirla() {
       secilen = null;
+      // Yolda olan sorgu artık geçersiz. Daha önce sonuç gösterildiyse kartlar temizlenir (açılıştaki boş kartlara dokunulmaz)
+      const oncekiSorgu = sorguNo > 0;
+      sorguNo++;
+      if (oncekiSorgu) sonuclariTemizle('Select a point on the globe to see its Earth analogs.');
       document.getElementById('giris').hidden = false;
       document.getElementById('secim').hidden = true;
       document.getElementById('giris-baslik').textContent = `Explore ${GOK[govde].ile}`;
@@ -918,57 +963,94 @@
     // Hiçbir puan burada hesaplanmaz; sayılar halka dosyalarından okunur.
     // ============================================================
     let SON = null;   // seçili görevin 3 eşleşmesi (çekmece için)
+    // Her sorgu bir numara alır. Gezegen, görev ya da nokta değişince numara artar; eski sorgunun
+    // geç gelen sonucu ekrana yazılmaz. Sorgu kendi gezegen/görev/nokta kopyasıyla çalışır (global değişkenlerle değil).
+    let sorguNo = 0;
+    const btnYaz = (b, t) => { if (b) b.querySelector('span:nth-child(2)').textContent = t; };
+    function sonuclariTemizle(mesaj) {
+      SON = null;
+      document.querySelectorAll('#panel .liste-btn').forEach(b => btnYaz(b, '—'));
+      V.radar(document.getElementById('radar'), null);
+      for (let n = 1; n <= 3; n++) {
+        const kok = document.querySelector(`#match-${n} .esles-ic`);
+        if (!kok) continue;
+        V.haritaKaldir(kok);
+        kok.innerHTML = `<div class="esles-kart"><span class="sira-buyuk">#${n}</span><p class="soluk">${mesaj}</p></div>`;
+      }
+      cekmeceKapat();
+    }
     V.izgaraTesti();
     async function sonucGoster() {
       if (!secilen) return;
-      const { lat, lon } = secilen;
+      const no = ++sorguNo;
+      const sec = { lat: secilen.lat, lon: secilen.lon, govde, gorev };
+      const gecerli = () => no === sorguNo;
       const durumEl = document.getElementById('durum');
-      const T = await V.metin();
-      let r;
-      try { r = await V.sonuc(govde, lat, lon); } catch (e) { durumEl.textContent = 'Results could not be loaded.'; console.error(e); return; }
-      if (!secilen || secilen.lat !== lat || secilen.lon !== lon) return;   // bu arada başka nokta seçildiyse bırak
-      const btnlar = document.querySelectorAll('#panel .liste-btn');
-      const yaz = (b, t) => { if (b) b.querySelector('span:nth-child(2)').textContent = t; };
-      if (!r.hazir) {
-        durumEl.textContent = `${GOK[govde].ad} results are still being computed. Please check back soon.`;
-        SON = null; btnlar.forEach(b => yaz(b, '—')); V.radar(document.getElementById('radar'), null);
-        for (let n = 1; n <= 3; n++) await bolumDoldur(n, null, T);
+      sonuclariTemizle('Loading results…');
+      let T, r;
+      try { T = await V.metin(); r = await V.sonuc(sec.govde, sec.lat, sec.lon); }
+      catch (e) {
+        if (!gecerli()) return;
+        console.error(e);
+        sonuclariTemizle('Results could not be loaded.');
+        durumEl.innerHTML = 'Results could not be loaded. <button class="nasil-link" id="tekrar-btn">Try again →</button>';
+        document.getElementById('tekrar-btn').addEventListener('click', () => sonucGoster());
         return;
       }
-      const g = V.SITE_GOREV[gorev], G = r.gorevler[g];
+      if (!gecerli()) return;   // bu arada başka nokta, görev ya da gezegen seçildiyse bırak
+      const btnlar = document.querySelectorAll('#panel .liste-btn');
+      const yaz = btnYaz;
+      if (!r.hazir) {
+        durumEl.textContent = `${GOK[sec.govde].ad} results are still being computed. Please check back soon.`;
+        SON = null; btnlar.forEach(b => yaz(b, '—')); V.radar(document.getElementById('radar'), null);
+        for (let n = 1; n <= 3; n++) await bolumDoldur(n, null, T, null, sec, gecerli);
+        return;
+      }
+      const g = V.SITE_GOREV[sec.gorev], G = r.gorevler[g];
       if (G.durum === 'not applicable' || !G.eslesme.length) {
         durumEl.textContent = G.durum === 'not applicable' ? T.uyari.kuru_hedef : 'No Earth window passed this mission here.';
         SON = null; btnlar.forEach(b => yaz(b, G.durum === 'not applicable' ? 'not applicable' : '—'));
         V.radar(document.getElementById('radar'), null);
-        for (let n = 1; n <= 3; n++) await bolumDoldur(n, null, T);
+        for (let n = 1; n <= 3; n++) await bolumDoldur(n, null, T, g, sec, gecerli);
         return;
       }
       SON = G.eslesme;
-      durumEl.innerHTML = `<span class="etiket">Similarity profile of match #1</span><br><span style="font-size:13px">${T.uyari.fast_mode}</span>`;
+      // Seçilen nokta listelenen bir hedefse: hızlı önizleme ile tam analizin farklı olabileceği açıkça söylenir
+      const yh = enYakinHedef(sec.lat, sec.lon);
+      const yhKm = yh ? yh.derece * Math.PI / 180 * YARICAP_KM[sec.govde] : Infinity;
+      const tamNot = yh && yhKm < 10
+        ? ` This point is the listed target <b>${yh.h.name}</b>. Its full analysis uses every reference window, so its ranking can differ from this preview: <a href="target.html?id=${encodeURIComponent(yh.h.id)}&gorev=${g}">see the full results →</a>`
+        : '';
+      durumEl.innerHTML = `<span class="etiket">Similarity profile of match #1</span><br><span style="font-size:13px">${T.uyari.fast_mode}${tamNot}</span>`;
       V.radar(document.getElementById('radar'), SON[0].s);
       for (let n = 1; n <= 3; n++) {
         const e = SON[n - 1];
         yaz(btnlar[n - 1], e ? `${koordYazi(e.earth.enlem, e.earth.boylam)} · ${V.puanYuzde(e.P)}` : '—');
-        await bolumDoldur(n, e, T, g);
+        await bolumDoldur(n, e, T, g, sec, gecerli);
+        if (!gecerli()) return;
       }
     }
 
-    async function bolumDoldur(n, e, T, g) {
+    async function bolumDoldur(n, e, T, g, sec, gecerli) {
       const kok = document.querySelector(`#match-${n} .esles-ic`);
+      if (!gecerli()) return;
       if (!e) {
+        V.haritaKaldir(kok);
         kok.innerHTML = `<div class="esles-kart"><span class="sira-buyuk">#${n}</span><p class="soluk">No result for this point and mission.</p></div>`;
         return;
       }
       const et = await V.analogEtiketi(e.earth.analog_km);
       const gz = V.guclu_zayif(e.s);
       const notlar = await V.eksikNotlari(e.eksik);
-      const kaps = e.s.filter(x => x != null).length;
+      if (!gecerli()) return;
+      const kaps = V.kapsam(e.s), azVeri = V.kapsamUyarisi(e.s);
+      V.haritaKaldir(kok);
       kok.innerHTML = `
         <div class="harita-kutu"><div class="harita"></div></div>
         <div class="esles-kart">
           <div class="esles-ust"><span class="sira-buyuk">#${n}</span>
             <div><div class="etiket">${n === 1 ? 'Best match' : 'Match'} · Earth analog · ${V.GOREV_AD[g]}</div>
-            <div class="hedef-ozet soluk">For ${koordYazi(secilen.lat, secilen.lon)} on ${GOK[govde].ile}</div></div></div>
+            <div class="hedef-ozet soluk">For ${koordYazi(sec.lat, sec.lon)} on ${GOK[sec.govde].ile}</div></div></div>
           <h2 class="esles-ad">Earth site ${koordYazi(e.earth.enlem, e.earth.boylam)}</h2>
           <div class="yer-adi"></div>
           ${et ? `<span class="rozet rozet-${et.tur}" title="${et.aciklama}">${et.ad} · ${V.saha(e.earth.analog_id)} · ${e.earth.analog_km.toFixed(0)} km</span>` : ''}
@@ -979,9 +1061,10 @@
           </div>
           <svg class="radar buyuk"></svg>
           <div class="lejant"><span><i class="l-sim"></i>Similarity</span><span><i class="l-mis"></i>Mismatch</span><span><i class="l-yok"></i>No data</span></div>
-          <h3>Why it matches</h3><p>${gz.guclu.map(o => `<b>${V.KAT_AD[o.k]}</b> ${V.yuzde(o.x)}`).join(' · ')}</p>
-          <h3>Where the analogy breaks</h3><p>${gz.zayif.map(o => `<b>${V.KAT_AD[o.k]}</b> ${V.yuzde(o.x)}`).join(' · ')}</p>
-          <p class="soluk" style="font-size:12.5px"><b>How to read:</b> ${V.KAT_AD[gz.guclu[0].k]} ${Math.round(100 * gz.guclu[0].x)}% means ${T.okunus.s.replace('{X}', Math.round(100 * gz.guclu[0].x)).replace(/^./, c => c.toLowerCase()).replace(/\.$/, '')} (${V.KAT_AD[gz.guclu[0].k]}).</p>
+          ${azVeri ? `<div class="uyari">${UYARI_IKON}<span>${azVeri}</span></div>` : ''}
+          <h3>Highest similarity</h3><p>${gz.guclu.map(o => `<b>${V.KAT_AD[o.k]}</b> ${V.yuzde(o.x)}`).join(' · ') || '—'}</p>
+          <h3>Lowest similarity</h3><p>${gz.zayif.map(o => `<b>${V.KAT_AD[o.k]}</b> ${V.yuzde(o.x)}`).join(' · ') || '—'}</p>
+          ${gz.guclu.length ? `<p class="soluk" style="font-size:12.5px"><b>How to read:</b> ${V.okunusCumlesi(gz, T)}</p>` : ''}
           ${notlar.map(t => `<div class="uyari">${UYARI_IKON}<span>${t}</span></div>`).join('')}
           <button class="ac-ok" data-ac="${n}" aria-label="Open the full explanation for match #${n}">→</button>
         </div>`;
@@ -1075,6 +1158,7 @@
       const P2 = P3.clone().addScaledVector(yon, 9);   // yeni gezegene 9 birim geriden yaklaş
 
       const eskiMesh = MESH[govde], yeniMesh = MESH[ad];
+      if (donus) { donus.kill(); donus = null; }   // noktaya dönüş animasyonu uçuşla çakışmasın
       govdeSec(ad);
       if (azHareket) {
         camera.position.copy(P3); controls.target.copy(cB);
@@ -1106,7 +1190,8 @@
     }
 
     document.querySelectorAll('[data-govde]').forEach(btn => {
-      btn.addEventListener('click', () => { if (btn.dataset.govde !== govde) govdeGecis(btn.dataset.govde); });
+      // Uçuş bitmeden ikinci geçiş başlamaz (animasyonlar üst üste binmesin)
+      btn.addEventListener('click', () => { if (!ucusta && btn.dataset.govde !== govde) govdeGecis(btn.dataset.govde); });
     });
     document.querySelectorAll('[data-gorev]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1125,8 +1210,13 @@
     // Ana sayfadaki aramadan bir hedefle gelindiyse: o noktayı seç ve kamerayı ona çevir.
     // Enlem φ, boylam λ'dan birim vektör (tıklamadaki formülün tersi):
     //   x = cos φ cos λ,   y = sin φ,   z = −cos φ sin λ
-    if (PARAM.has('lat') && PARAM.has('lon')) {
-      const lat = parseFloat(PARAM.get('lat')), lon = parseFloat(PARAM.get('lon'));
+    // Bağlantıdaki koordinatlar da elle girişle aynı denetimden geçer; geçersizse nokta seçilmez, not gösterilir
+    const URL_KOORD = (PARAM.has('lat') || PARAM.has('lon')) ? V.koordOku(PARAM.get('lat'), PARAM.get('lon')) : null;
+    if (URL_KOORD && URL_KOORD.hata) {
+      document.getElementById('durum').textContent = `The link's coordinates are not valid. ${URL_KOORD.hata} Select a point on the globe instead.`;
+    }
+    if (URL_KOORD && !URL_KOORD.hata) {
+      const { lat, lon } = URL_KOORD;
       const r = THREE.MathUtils.degToRad;
       const p = new THREE.Vector3(Math.cos(r(lat)) * Math.cos(r(lon)), Math.sin(r(lat)), -Math.cos(r(lat)) * Math.sin(r(lon)));
       // DÜZELTME: önceki sürümde uzaklık, kamera noktaya taşındıktan SONRA okunuyordu (= 1, yani yüzeyin üstü);
@@ -1138,7 +1228,7 @@
     }
 
     // Açılışta gezegene uzaktan yaklaşarak gel (ana sayfadaki uçuşun devamı gibi)
-    if (!PARAM.has('lat')) camera.position.copy(MERKEZ[govde]).add(new THREE.Vector3(UZAK, 0, 0));
+    if (!URL_KOORD || URL_KOORD.hata) camera.position.copy(MERKEZ[govde]).add(new THREE.Vector3(UZAK, 0, 0));
     if (!azHareket) {
       controls.enabled = false;
       controls.maxDistance = UZAK + 1;
@@ -1167,7 +1257,11 @@
     // 13) ANİMASYON DÖNGÜSÜ
     // ============================================================
     const saat = new THREE.Clock();
+    // Küre ekranda değilken (aşağıdaki eşleşmeler okunurken) çizim durur: gereksiz GPU ve pil kullanımı olmasın
+    let sahneGorunur = true;
+    new IntersectionObserver(([g]) => { sahneGorunur = g.isIntersecting; }).observe(kap);
     renderer.setAnimationLoop(() => {
+      if (!sahneGorunur && !ucusta) return;
       const t = saat.getElapsedTime();
       controls.update();
       gunes.target.position.copy(controls.target);   // ışık hep incelenen gezegene baksın

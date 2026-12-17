@@ -355,7 +355,9 @@ function arayuz(ad) {
   govdeButonlari.forEach(b => b.classList.toggle('secili', b.dataset.govde === ad));
   kesifBtn.href = METIN[ad].link;
   kesifBtn.textContent = METIN[ad].buton;
-  // Yazılar solup yukarı kalkar, değişir, kamera varırken aşağıdan geri gelir
+  // Yazılar solup yukarı kalkar, değişir, kamera varırken aşağıdan geri gelir.
+  // Önceki geçişin yarım kalan yazı animasyonları önce durdurulur (hızlı geçişte eski başlık kalmasın)
+  gsap.killTweensOf(metinler);
   gsap.to(metinler, {
     opacity: 0, y: -10, duration: 0.3, stagger: 0.04,
     onComplete() {

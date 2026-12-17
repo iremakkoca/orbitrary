@@ -12,8 +12,24 @@ export const KAT_ANAHTAR = ['topografya', 'topoloji', 'jeoloji', 'mineraloji', '
 
 const onbellek = {};
 function json(url) {
-  if (!onbellek[url]) onbellek[url] = fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); });
+  // Başarısız istek önbellekte kalmaz: bağlantı geri gelince aynı dosya yeniden istenebilir
+  if (!onbellek[url]) onbellek[url] = fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); })
+    .catch(e => { delete onbellek[url]; throw e; });
   return onbellek[url];
+}
+
+// Koordinat metnini sıkı okur: metnin TAMAMI sayı olmalı ("45abc", "32.5.8" reddedilir). Virgül ondalık ayırıcı olabilir.
+// Döner: { lat, lon } ya da { hata: '…' }
+export function koordOku(latMetin, lonMetin) {
+  const sayi = m => {
+    const t = String(m == null ? '' : m).trim().replace(',', '.');
+    return /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN;
+  };
+  const lat = sayi(latMetin), lon = sayi(lonMetin);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { hata: 'Coordinates must be plain numbers, for example 36.48 and -105.73.' };
+  if (Math.abs(lat) > 90) return { hata: 'Latitude must be between −90 and 90 (south is negative).' };
+  if (Math.abs(lon) > 180) return { hata: 'Longitude must be between −180 and 180 (west is negative).' };
+  return { lat, lon };
 }
 export const meta = () => json('data/meta.json');
 export const earth = () => json('data/earth.json');
@@ -56,10 +72,13 @@ export async function izgaraTesti() {
 }
 
 // ---------- Harita (Katman B) halka dosyası ----------
-const halkaOnb = {};
+// Bellekte en fazla HALKA_SINIR halka tutulur; en eski kullanılan atılır. Başarısız istek saklanmaz.
+const halkaOnb = new Map(), HALKA_SINIR = 40;
 function halka(cisim, i, m) {
   const k = cisim + i;
-  if (!halkaOnb[k]) halkaOnb[k] = fetch(`data/grid/${cisim}/${i}.bin`).then(r => {
+  if (halkaOnb.has(k)) { const p = halkaOnb.get(k); halkaOnb.delete(k); halkaOnb.set(k, p); return p; }
+  while (halkaOnb.size >= HALKA_SINIR) halkaOnb.delete(halkaOnb.keys().next().value);
+  const p = fetch(`data/grid/${cisim}/${i}.bin`).then(r => {
     if (!r.ok) throw new Error('grid ' + cisim + ' ' + i); return r.arrayBuffer();
   }).then(buf => {
     const n = m * 15; let o = 0;
@@ -70,8 +89,9 @@ function halka(cisim, i, m) {
     const d = new Uint8Array(buf, o, m * 5); o += m * 5;
     if (o !== buf.byteLength) throw new Error('halka dosyası bayt sayısı tutmuyor');
     return { e, P, s, ek, d };
-  });
-  return halkaOnb[k];
+  }).catch(err => { if (halkaOnb.get(k) === p) halkaOnb.delete(k); throw err; });
+  halkaOnb.set(k, p);
+  return p;
 }
 
 let earthKimlik = null;
@@ -141,10 +161,24 @@ const SAHA_AD = {};
 analoglar().then(A => A.forEach(x => { if (x.ad) SAHA_AD[x.id] = x.ad; })).catch(() => {});
 export const saha = id => SAHA_AD[id] || (id || '').replace(/^[a-z]-/, '').replace(/-/g, ' ');
 
-// Hangi kategoride en yakın / en uzak (yalnız verisi olanlar)
+// Hangi kategoride en yakın / en uzak (yalnız verisi olanlar). İki liste hiç çakışmaz:
+// verili kategori 2n'den azsa üst yarısı "güçlü", alt yarısı "zayıf" olur (tek kategori varsa yalnız güçlü).
 export function guclu_zayif(s, n = 3) {
   const v = s.map((x, k) => ({ k, x })).filter(o => o.x != null).sort((a, b) => b.x - a.x);
-  return { guclu: v.slice(0, n), zayif: v.slice(-n).reverse() };
+  const ng = Math.min(n, Math.ceil(v.length / 2)), nz = Math.min(n, v.length - ng);
+  return { guclu: v.slice(0, ng), zayif: nz ? v.slice(-nz).reverse() : [] };
+}
+// Kaç kategoride karşılaştırma yapılabildi; yarısından azsa sonuçla birlikte uyarı gösterilir
+export const kapsam = s => s.filter(x => x != null).length;
+export const kapsamUyarisi = s => {
+  const n = kapsam(s);
+  return n < 4 ? `Only ${n} of 8 categories could be compared here, so this score rests on little data. Treat it as a rough guide.` : '';
+};
+// "How to read" cümlesi (en güçlü kategori üzerinden); veri yoksa boş
+export function okunusCumlesi(gz, T) {
+  const o = gz.guclu[0]; if (!o) return '';
+  const X = Math.round(100 * o.x), ad = KAT_AD[o.k];
+  return `${ad} ${X}% means ${T.okunus.s.replace('{X}', X).replace(/^./, c => c.toLowerCase()).replace(/\.$/, '')} (${ad}).`;
 }
 // Eksik kategori notları (metin.json → eksik_taraf). kod: 1 hedef, 2 Dünya, 3 iki taraf; ya da 'hedef'/'dunya'/'iki_taraf'
 export async function eksikNotlari(eksik) {
@@ -174,11 +208,26 @@ export function radar(svg, sim, { mis = true, boyut = 'normal' } = {}) {
     s += `<text x="${lx}" y="${ly}" text-anchor="middle" font-size="12.5" font-family="Space Grotesk, sans-serif" fill="${yok ? '#55607a' : '#9aa7bb'}">${ad}${yok ? ' · no data' : ''}</text>`;
   });
   if (sim) {
-    const nokt = f => sim.map((v, i) => v == null ? null : P(i, f(v))).filter(Boolean).join(' ');
-    if (mis) s += `<polygon points="${nokt(v => 1 - v)}" fill="none" stroke="#f2c94c" stroke-width="2" stroke-dasharray="6 5"/>`;
-    s += `<polygon points="${nokt(v => v)}" fill="#5cc8ff" fill-opacity="0.22" stroke="#5cc8ff" stroke-width="2"/>`;
-    sim.forEach((v, i) => { if (v != null) s += `<circle cx="${cx + R * v * Math.cos(aci(i))}" cy="${cy + R * v * Math.sin(aci(i))}" r="3" fill="#5cc8ff"/>`; });
+    // Şekil yalnız komşu İKİ ekseni de verili olan dilimlerde çizilir; verisi olmayan eksenin iki yanı boş kalır
+    // (eskiden eksik eksen atlanıp komşular birleştiriliyordu: ölçülmemiş kategoride de benzerlik varmış gibi görünüyordu).
+    const dilim = (i, j) => sim[i] != null && sim[j] != null;
+    for (let i = 0; i < 8; i++) {
+      const j = (i + 1) % 8; if (!dilim(i, j)) continue;
+      s += `<polygon points="${cx},${cy} ${P(i, sim[i])} ${P(j, sim[j])}" fill="#5cc8ff" fill-opacity="0.22" stroke="none"/>`;
+      if (mis) s += `<line x1="${P(i, 1 - sim[i]).split(',')[0]}" y1="${P(i, 1 - sim[i]).split(',')[1]}" x2="${P(j, 1 - sim[j]).split(',')[0]}" y2="${P(j, 1 - sim[j]).split(',')[1]}" stroke="#f2c94c" stroke-width="2" stroke-dasharray="6 5"/>`;
+      s += `<line x1="${P(i, sim[i]).split(',')[0]}" y1="${P(i, sim[i]).split(',')[1]}" x2="${P(j, sim[j]).split(',')[0]}" y2="${P(j, sim[j]).split(',')[1]}" stroke="#5cc8ff" stroke-width="2"/>`;
+    }
+    sim.forEach((v, i) => {
+      if (v == null) return;
+      if (mis) s += `<circle cx="${cx + R * (1 - v) * Math.cos(aci(i))}" cy="${cy + R * (1 - v) * Math.sin(aci(i))}" r="2" fill="#f2c94c"/>`;
+      s += `<circle cx="${cx + R * v * Math.cos(aci(i))}" cy="${cy + R * v * Math.sin(aci(i))}" r="3" fill="#5cc8ff"/>`;
+    });
   }
+  // Ekran okuyucu için metin karşılığı
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', sim
+    ? 'Similarity by category: ' + KAT_AD.map((ad, i) => `${ad} ${sim[i] == null ? 'no data' : Math.round(100 * sim[i]) + '%'}`).join(', ')
+    : 'No similarity profile');
   svg.innerHTML = s;
 }
 
@@ -191,11 +240,17 @@ export function yerAdi(lat, lon) {
   if (YER.has(k)) return YER.get(k);
   let s = null; try { s = localStorage.getItem('yer2:' + k); } catch (e) {}
   if (s !== null) { const p = Promise.resolve(s); YER.set(k, p); return p; }
-  const p = yerSira = yerSira.then(() => new Promise(t => setTimeout(t, 1100)))
-    .then(() => fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=8&accept-language=en`)
-      .then(x => x.ok ? x.json() : null).catch(() => null))
+  // Her istek en fazla 8 sn bekler (takılan bir istek arkadakileri bekletmesin).
+  // Servis hata verirse sonuç SAKLANMAZ: bir dahaki sefere yeniden sorulur. Yalnız gerçek cevap (boş olsa da) saklanır.
+  const iste = () => {
+    const ac = new AbortController(), z = setTimeout(() => ac.abort(), 8000);
+    return fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=8&accept-language=en`, { signal: ac.signal })
+      .then(x => x.ok ? x.json() : null).catch(() => null).finally(() => clearTimeout(z));
+  };
+  const p = yerSira = yerSira.then(() => new Promise(t => setTimeout(t, 1100))).then(iste)
     .then(j => {
-      const a = (j && j.address) || {};
+      if (!j) { YER.delete(k); return ''; }
+      const a = j.address || {};
       const yer = a.city || a.town || a.village || '';
       const bolge = a.state || a.region || a.province || a.state_district || a.county || '';
       const sonuc = [yer, bolge, a.country || ''].filter(Boolean).filter((v, i, d) => d.indexOf(v) === i).join(', ');
@@ -218,16 +273,31 @@ export const KAROLAR = {
   arazi: 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}',
   atif: 'Imagery &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community'
 };
+// Bir öğenin içindeki (ya da kendisindeki) Leaflet haritalarını ve gözlemcilerini kaldırır.
+// Öğenin içeriği yeniden yazılmadan önce çağrılır; yoksa eski haritalar bellekte kalır.
+export function haritaKaldir(kok) {
+  if (!kok) return;
+  const els = [...(kok.classList && kok.classList.contains('harita') ? [kok] : []), ...kok.querySelectorAll('.harita')];
+  els.forEach(el => {
+    if (el._io) { el._io.disconnect(); el._io = null; }
+    if (el._harita) { el._harita.remove(); el._harita = null; }
+  });
+}
 export function uyduHaritasi(el, lat, lon, { zoom = 10, kare = true, noktalar = null } = {}) {
   if (!window.L) { el.innerHTML = '<p class="soluk">Map library could not be loaded.</p>'; return null; }
-  if (el._harita) { el._harita.remove(); el._harita = null; }
+  haritaKaldir(el);
+  // Web haritası (Mercator) 85°'nin ötesini gösteremez; Antarktika'nın iç kısmındaki pencereler yanlış yerde çizilmesin
+  if (!noktalar && Math.abs(lat) > 85) {
+    el.innerHTML = `<div style="height:100%;display:grid;place-items:center;padding:20px;text-align:center"><p class="soluk">This site lies at ${enlemYazi(lat)}, ${lat < 0 ? 'deep in Antarctica' : 'in the high Arctic'}, beyond the 85° limit of the web map, so it cannot be shown here.</p></div>`;
+    return null;
+  }
   const sinir = L.latLngBounds([[-85, -180], [85, 180]]);
   const tek = !noktalar;
   // Bütün haritalarda aynı hareket: 4 seviye uzaktan başlar, görünür olunca 2,2 sn'de yaklaşır.
   const bas = tek ? Math.max(3, zoom - 2) : 2;
   const enAz = tek ? Math.max(2, zoom - 6) : 2, enCok = tek ? Math.min(17, zoom + 4) : 12;   // tekerlekle bu aralıkta
   const h = L.map(el, { zoomControl: true, attributionControl: true, minZoom: enAz, maxZoom: enCok,
-    maxBounds: sinir, maxBoundsViscosity: 1.0, worldCopyJump: false, scrollWheelZoom: true, wheelPxPerZoomLevel: 120,
+    maxBounds: sinir, maxBoundsViscosity: 1.0, worldCopyJump: false, scrollWheelZoom: false, wheelPxPerZoomLevel: 120,
     zoomSnap: 0.25, fadeAnimation: false }).setView([lat, lon], bas);
   const ortak = { maxZoom: 17, maxNativeZoom: 17, noWrap: true, bounds: sinir, keepBuffer: 4 };
   const uydu = L.layerGroup([L.tileLayer(KAROLAR.url, { ...ortak, attribution: KAROLAR.atif }),
@@ -235,6 +305,17 @@ export function uyduHaritasi(el, lat, lon, { zoom = 10, kare = true, noktalar = 
   const arazi = L.layerGroup([L.tileLayer(KAROLAR.arazi, { ...ortak, maxNativeZoom: 16, attribution: 'Hillshade &copy; Esri' }), L.tileLayer(KAROLAR.etiket, { ...ortak, opacity: 0.9 })]);
   L.control.layers({ 'Satellite': uydu, 'Terrain': arazi }, null, { position: 'topright' }).addTo(h);
   h.zoomControl.setPosition('bottomright');
+  // Fare tekerleği sayfayı kaydırır; harita ancak üstüne tıklanınca tekerlekle yakınlaşır, fare çıkınca bırakır
+  h.on('click focus', () => h.scrollWheelZoom.enable());
+  h.on('mouseout blur', () => h.scrollWheelZoom.disable());
+  // Karo sunucusu cevap vermezse haritanın üstünde kısa bir not
+  let karoHata = 0;
+  h.on('tileerror', () => {
+    if (++karoHata !== 6) return;
+    const n = L.control({ position: 'topleft' });
+    n.onAdd = () => { const d = L.DomUtil.create('div', 'harita-lejant'); d.textContent = 'Satellite tiles are not loading right now. The location and window are still correct.'; return d; };
+    n.addTo(h);
+  });
   if (tek && kare) {
     const lejant = L.control({ position: 'bottomleft' });
     lejant.onAdd = () => { const d = L.DomUtil.create('div', 'harita-lejant'); d.innerHTML = '<i></i>20 × 20 km comparison window'; return d; };
@@ -265,6 +346,7 @@ export function uyduHaritasi(el, lat, lon, { zoom = 10, kare = true, noktalar = 
   // Harita ekrana girince bir kez başlar; kaydırırken yarıda başlamış animasyon görünmez
   const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); setTimeout(() => { h.invalidateSize(); hareket && hareket(); }, 250); } }, { threshold: 0.35 });
   io.observe(el);
+  el._io = io;
   el._harita = h;
   setTimeout(() => h.invalidateSize(), 200);
   return h;
